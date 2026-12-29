@@ -56,8 +56,14 @@ await p.reload(); await p.waitForTimeout(800);
 await tab('Projects'); await p.waitForSelector('.card'); ok('project kept after reload', (await p.textContent('.card')).includes('Video made')); await shot('projects');
 await tab('Media'); await p.waitForSelector('.grid'); await p.waitForTimeout(600); await shot('media');
 await tab('Templates'); await p.waitForSelector('.tpl'); await shot('templates');
-for (const n of await p.$$eval('.tpl strong', (x) => x.map((i) => i.textContent))) { await p.click(`.tpl:has(strong:text-is("${n}"))`); await p.waitForSelector('.lines li'); await p.click('.back'); await p.waitForSelector('.tpl'); }
-await p.click('.tpl >> nth=1'); await p.fill('#b-app', 'NotchThing'); ok('blanks fill in', (await p.textContent('.lines')).includes('It is called NotchThing')); await shot('template');
+const said = [];
+for (const n of await p.$$eval('.tpl strong', (x) => x.map((i) => i.textContent))) {
+  await p.click(`.tpl:has(strong:text-is("${n}"))`); await p.waitForSelector('.lines li');
+  for (const i of [0, 1]) { await p.click(`.chips button >> nth=${i}`); await p.waitForSelector(`.chips button:nth-child(${i + 1})[aria-pressed=true]`); said.push(`\n${n} ${i + 1}\n` + (await p.$$eval('.lines li', (x) => x.map((l) => l.firstChild.textContent).join('\n')))); }
+  await p.click('.back'); await p.waitForSelector('.tpl');
+}
+ok('24 full scripts, no blanks', said.length === 24 && !/[[\]{}]|undefined|\.\./.test(said.join())); if (process.env.SHOW) console.log(said.join('\n'));
+await p.click('.tpl >> nth=1'); await p.fill('#b-app', '') ; ok('an emptied blank is marked', (await p.textContent('.lines')).includes('[App name]')); await p.fill('#b-app', 'NotchThing'); ok('blanks fill in', (await p.textContent('.lines')).includes('It is called NotchThing')); await shot('template');
 await p.click('text=Film this video'); await p.waitForSelector('#record-all'); ok('project from template', (await p.inputValue('#p-title')) === 'App you need: NotchThing');
 await tab('Settings'); await shot('settings'); console.log(await p.textContent('#report'));
 const wide = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth); ok('no sideways scroll', wide <= 0);

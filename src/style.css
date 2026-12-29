@@ -68,3 +68,4 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;color:var(--dim);
 #cam[data-phase=on] #flip,#cam.voice #flip{visibility:hidden}#cam.voice :is(#live,#turn){display:none}
 #cam.voice #prompter{inset:0 0 150px;width:auto;touch-action:auto;padding:24px;background:none;display:flex;flex-direction:column;justify-content:center;text-align:center}#cam.voice[data-phase=review] #take{height:calc(100% - 150px)}
 #keep{background:var(--go)}#cam-bar button:not(#rec,#keep){background:#fff}
+.auto{field-sizing:content;resize:none}

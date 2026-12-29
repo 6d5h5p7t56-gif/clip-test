@@ -116,19 +116,25 @@ async function script(id) {
 /* ---------- templates ---------- */
 let group = 'All';
 function templates() {
-  return screen_('Templates', h('p', {}, 'Pick a video idea and fill in the blanks.'),
+  return screen_('Templates', h('p', {}, 'Ready scripts. Film them as they are, or change the words.'),
     h('div.chips', {}, GROUPS.map((g) => h('button', { 'aria-pressed': String(g === group), onclick: () => { group = g; show(); } }, g))),
     h('div.grid', {}, TEMPLATES.filter((t) => group === 'All' || t.group === group).map((t) => h('button.card.tpl', { 'data-group': t.group,  onclick: () => go('templates', () => template(t)) },
-      h('b.big', {}, t.scenes[0].line.replace(/\{(\w+)\}/g, (_, k) => t.blanks[k][1] || '…')), h('strong', {}, t.name), h('span', {}, t.about)))));
+      h('b.big', {}, build(t, t.ideas[0][1])[0].line), h('strong', {}, t.name), h('span', {}, t.about)))));
 }
-function template(t) {
-  const values = Object.fromEntries(Object.entries(t.blanks).map(([k, [, v]]) => [k, v])), lines = h('ol.lines');
+function template(t, pick = 0) {
+  const [idea, start] = t.ideas[pick], values = { ...start }, lines = h('ol.lines');
   const draw = () => lines.replaceChildren(...build(t, values).map((s) => h('li', {}, s.line, h('small', {}, [s.mode === 'voice' ? 'Voiceover' : 'On camera', s.note].filter(Boolean).join(' · ')))));
   draw();
   return screen_(t.name, back('Templates', 'templates'), h('p', {}, t.about),
-    Object.entries(t.blanks).map(([k, [label]]) => [h('label', { htmlFor: 'b-' + k }, label), h('input', { type: 'text', id: 'b-' + k, value: values[k], oninput: (e) => { values[k] = e.target.value; draw(); } })]),
+    h('p.label', {}, 'Pick an idea'),
+    h('div.chips', {}, t.ideas.map(([name], i) => h('button', { 'aria-pressed': String(i === pick), onclick: () => go('templates', () => template(t, i)) }, name))),
     h('p.label', {}, 'Your script'), lines,
-    h('button.primary.wide', { onclick: safe(() => newProject(t.name + (Object.values(values).find((v, i) => v && Object.values(t.blanks)[i][1] !== v) ? ': ' + Object.values(values).find((v, i) => v && Object.values(t.blanks)[i][1] !== v) : ''), build(t, values))) }, 'Film this video'));
+    h('button.primary.wide', { onclick: safe(() => newProject(`${t.name}: ${values.app && values.app !== start.app ? values.app : idea}`, build(t, values))) }, 'Film this video'),
+    h('p.label', {}, 'Make it yours'),
+    Object.entries(t.blanks).map(([k, label]) => {
+      const box = h('textarea.auto', { id: 'b-' + k, rows: 1, value: values[k], oninput: () => { values[k] = box.value.replace(/\n/g, ' '); draw(); } });
+      return [h('label', { htmlFor: 'b-' + k }, label), box];
+    }));
 }
 
 /* ---------- projects ---------- */
