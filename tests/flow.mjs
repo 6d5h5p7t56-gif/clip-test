@@ -11,7 +11,7 @@ p.on('pageerror', (e) => { bad++; console.log('pageerror:', e.message); });
 const shot = (n) => p.screenshot({ path: `/tmp/s-${n}.png` });
 const tab = (n) => p.click(`#tabs button:has-text("${n}")`);
 await p.goto(process.env.URL || 'http://localhost:4173/');
-await p.waitForSelector('.empty'); await shot('scripts0');
+await p.waitForSelector('.steps'); await shot('scripts0');
 
 // Scripts copied from the private page (made-up samples)
 const text = (t) => `${t}\n\nSeries: Tips\n\nHOOK — "And so, my fellow Americans."\n\n\\[SHOW THE DESK\\] "Ask not what your country can do for you."\n\n\\[TEXT ON SCREEN: "A OR B?"\\] "It costs \\[PRICE\\]."\n\nEND — "Follow for more."`;
@@ -21,9 +21,10 @@ await p.click('text=Paste a script'); await p.waitForSelector('.card');
 ok('scripts pasted, posted one hidden', (await p.locator('.card').count()) === 1); await shot('scripts1');
 await p.click('.card'); await p.waitForSelector('.lines');
 ok('script scenes', (await p.locator('.lines li').count()) === 4); ok('blank flagged', (await p.textContent('.warn')).includes('[PRICE]')); await shot('script');
-await p.click('text=Mix of both'); await p.waitForSelector('#record-all'); await shot('project');
+await p.click('.modes button:has-text("Mix")'); await p.waitForSelector('#record-all'); await shot('project');
 
 // Record: camera scene, footage, voice, footage, voice, camera scene
+await p.click('.scene summary >> nth=1'); await p.waitForTimeout(200); await p.locator('.scene >> nth=1').scrollIntoViewIfNeeded(); await shot('change');
 await p.click('#record-all');
 
 for (let i = 0; i < 6; i++) {
@@ -36,7 +37,7 @@ for (let i = 0; i < 6; i++) {
   await p.click('#keep'); await p.waitForTimeout(300);
 }
 await p.waitForSelector('#cam', { state: 'hidden' });
-ok('all scenes ready', (await p.locator('.scene .ok').count()) === 4);
+ok('all scenes ready', (await p.locator('.scene.done').count()) === 4);
 
 // Real speech in scene 1, then make the video
 const files = p.locator('.scene input[type=file]');
@@ -49,7 +50,7 @@ const make = async (name) => {
   ok(name, true, `${((Date.now() - t) / 1000).toFixed(1)}s`);
 };
 await make('out-mix'); await shot('final');
-console.log('captions:', await p.$$eval('details input', (x) => x.map((i) => i.value)));
+console.log('captions:', await p.$$eval('#finish details input', (x) => x.map((i) => i.value)));
 
 await p.reload(); await p.waitForTimeout(800);
 await tab('Projects'); await p.waitForSelector('.card'); ok('project kept after reload', (await p.textContent('.card')).includes('Video made')); await shot('projects');
@@ -57,7 +58,7 @@ await tab('Media'); await p.waitForSelector('.grid'); await p.waitForTimeout(600
 await tab('Templates'); await p.waitForSelector('.tpl'); await shot('templates');
 for (const n of await p.$$eval('.tpl strong', (x) => x.map((i) => i.textContent))) { await p.click(`.tpl:has(strong:text-is("${n}"))`); await p.waitForSelector('.lines li'); await p.click('.back'); await p.waitForSelector('.tpl'); }
 await p.click('.tpl >> nth=1'); await p.fill('#b-app', 'NotchThing'); ok('blanks fill in', (await p.textContent('.lines')).includes('It is called NotchThing')); await shot('template');
-await p.click('text=Use this template'); await p.waitForSelector('#record-all'); ok('project from template', (await p.inputValue('#p-title')) === 'App you need: NotchThing');
+await p.click('text=Film this video'); await p.waitForSelector('#record-all'); ok('project from template', (await p.inputValue('#p-title')) === 'App you need: NotchThing');
 await tab('Settings'); await shot('settings'); console.log(await p.textContent('#report'));
 const wide = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth); ok('no sideways scroll', wide <= 0);
 await b.close(); console.log(bad ? `${bad} FAILED` : 'ALL PASSED'); process.exit(bad ? 1 : 0);

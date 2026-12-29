@@ -18,10 +18,19 @@ async function show() {
   const view = await (page || PAGES[tab])();
   if (mine !== turnNo) return;
   urls.splice(0, urls.length - view.querySelectorAll('[src^=blob]').length).forEach((u) => URL.revokeObjectURL(u));
+  document.body.dataset.tab = tab;
   $('view').replaceChildren(view);
-  for (const b of $('tabs').children) b.toggleAttribute('aria-current', b.dataset.tab === tab);
+  for (const b of $('tabs').children) b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
 }
-const screen_ = (title, ...kids) => h('div', {}, kids[0]?.className === 'back' && kids.shift(), h('h1', {}, title), ...kids);
+// Every screen opens with a color band: back link, title, one short line.
+const screen_ = (title, ...kids) => {
+  const list = kids.flat(Infinity).filter((x) => x != null && x !== false), top = [];
+  if (list[0]?.className === 'back') top.push(list.shift());
+  top.push(h('h1', {}, title));
+  if (list[0]?.tagName === 'P' && !list[0].className) top.push(list.shift());
+  return h('div', {}, h('header', {}, top), h('div.body', {}, list));
+};
+const steps = (...items) => h('ol.steps', {}, items.map((t) => h('li', {}, h('span', {}, t))));
 const back = (label, t) => h('button.back', { onclick: () => go(t) }, '‹ ' + label);
 const empty = (title, text) => h('div.empty', {}, h('h2', {}, title), h('p', {}, text));
 
@@ -36,19 +45,20 @@ async function scripts() {
   const fill = () => {
     const rows = list.filter((s) => (which === 'all' || !old(s)) && (s.title + ' ' + s.series).toLowerCase().includes(find.toLowerCase()))
       .sort((a, b) => (a.film || '9999').localeCompare(b.film || '9999') || (b.added || 0) - (a.added || 0));
-    box.replaceChildren(...rows.map((s) => h('button.card', { onclick: () => go('scripts', () => script(s.id)) },
+    box.replaceChildren(...rows.map((s, i) => h('button.card' + (!i && !find && which === 'todo' ? '.next' : ''), { onclick: () => go('scripts', () => script(s.id)) },
+      !i && !find && which === 'todo' && h('small', {}, 'Film this next'),
       h('strong', {}, s.title),
       h('span', {}, [s.series, s.film && 'Film ' + new Date(s.film + 'T12:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' }), `about ${seconds(toScenes(s.text))} sec`].filter(Boolean).join(' · ')),
       started.has(s.id) && h('em', {}, done.has(s.id) ? 'Video made' : 'Started'))));
     if (!rows.length) box.append(empty('Nothing here', 'Try another search, or show all scripts.'));
   };
   if (list.length) fill();
-  return screen_('Scripts',
-    h('button.primary.wide', { onclick: safe(pasteScripts) }, 'Paste a script'),
-    list.length ? [
+  return screen_('Scripts', h('p', {}, list.length ? 'Tap a video to film it.' : 'Your words show on screen while you film.'),
+    !list.length && [steps('Copy a script from anywhere', 'Tap the button below', 'Film it one line at a time'), h('button.primary.wide', { onclick: safe(pasteScripts) }, 'Paste a script')],
+    list.length > 0 && [
       h('input.search', { type: 'search', placeholder: 'Search scripts', value: find, 'aria-label': 'Search scripts', oninput: (e) => { find = e.target.value; fill(); } }),
-      h('div.chips', {}, [['todo', 'Ready to film'], ['all', 'All']].map(([k, n]) => h('button', { 'aria-pressed': String(which === k), onclick: () => { which = k; show(); } }, n))), box]
-      : empty('No scripts yet', 'Copy a script from anywhere, then tap Paste a script. It gets split into short scenes, and each line shows on screen while you record.'));
+      h('div.chips', {}, [['todo', 'Ready to film'], ['all', 'All']].map(([k, n]) => h('button', { 'aria-pressed': String(which === k), onclick: () => { which = k; show(); } }, n))), box,
+      h('button.wide', { onclick: safe(pasteScripts) }, 'Paste a script')]);
 }
 async function pasteScripts() {
   let text = '';
@@ -90,12 +100,14 @@ async function script(id) {
   return screen_(s.title, back('Scripts', 'scripts'),
     h('p', {}, `${scenes.length} scenes, about ${seconds(scenes)} seconds`),
     had && h('button.primary.wide', { onclick: () => go('projects', () => project(had.id)) }, 'Open its project'),
-    h('p.label', {}, had ? 'Start again as' : 'How will you film it?'),
-    h('div.row', {},
-      h('button' + (had ? '' : '.primary'), { onclick: safe(() => newProject(s.title, scenes.map((x) => ({ ...x, mode: 'talk' })), id)) }, 'Talking to camera'),
-      h('button', { onclick: safe(() => newProject(s.title, scenes.map((x) => ({ ...x, mode: 'voice' })), id)) }, 'Voiceover'),
-      scenes.some((x) => x.note || x.big) && scenes.length > 2 && h('button', { onclick: safe(() => newProject(s.title, scenes.map((x, i) => ({ ...x, mode: (x.note || x.big) && i && i < scenes.length - 1 ? 'voice' : 'talk' })), id)) }, 'Mix of both')),
     gaps.length > 0 && h('p.warn', {}, 'Fill these in before you film: ' + gaps.join(', ')),
+    h('p.label', {}, had ? 'Or start again' : 'How do you want to film it?'),
+    h('div.modes', {}, [
+      ['On camera', 'You talk to the phone', () => 'talk'],
+      ['Voiceover', 'Film things, add your voice after', () => 'voice'],
+      scenes.length > 2 && scenes.some((x) => x.note || x.big) && ['Mix', 'You at the start and end, voiceover between', (x, i) => ((x.note || x.big) && i && i < scenes.length - 1 ? 'voice' : 'talk')],
+    ].filter(Boolean).map(([name, about, mode]) => h('button', { onclick: safe(() => newProject(s.title, scenes.map((x, i) => ({ ...x, mode: mode(x, i) })), id)) }, h('strong', {}, name), h('span', {}, about)))),
+    h('p.label', {}, 'What you will say'),
     h('ol.lines', {}, scenes.map((x) => h('li', {}, x.line, x.note && h('small', {}, x.note)))),
     h('div.row', {}, h('button.quiet', { onclick: () => go('scripts', () => writeScript('', s)) }, 'Edit script'),
       sureButton('Delete script', safe(async () => { await store.del('scripts', id); go('scripts'); }))));
@@ -104,20 +116,19 @@ async function script(id) {
 /* ---------- templates ---------- */
 let group = 'All';
 function templates() {
-  return screen_('Templates', h('p', {}, 'Pick one, fill in the blanks, and record it scene by scene.'),
+  return screen_('Templates', h('p', {}, 'Pick a video idea and fill in the blanks.'),
     h('div.chips', {}, GROUPS.map((g) => h('button', { 'aria-pressed': String(g === group), onclick: () => { group = g; show(); } }, g))),
-    h('div.grid', {}, TEMPLATES.filter((t) => group === 'All' || t.group === group).map((t) => h('button.card.tpl', { onclick: () => go('templates', () => template(t)) },
-      h('b.big', {}, t.scenes[0].line.replace(/\{(\w+)\}/g, (_, k) => t.blanks[k][1] || '…')), h('strong', {}, t.name), h('span', {}, t.about),
-      h('span', {}, `${t.scenes.length} scenes · ${t.scenes.every((s) => s.mode === 'voice') ? 'voiceover' : t.scenes.some((s) => s.mode === 'voice') ? 'camera and voiceover' : 'to camera'}`)))));
+    h('div.grid', {}, TEMPLATES.filter((t) => group === 'All' || t.group === group).map((t) => h('button.card.tpl', { 'data-group': t.group,  onclick: () => go('templates', () => template(t)) },
+      h('b.big', {}, t.scenes[0].line.replace(/\{(\w+)\}/g, (_, k) => t.blanks[k][1] || '…')), h('strong', {}, t.name), h('span', {}, t.about)))));
 }
 function template(t) {
   const values = Object.fromEntries(Object.entries(t.blanks).map(([k, [, v]]) => [k, v])), lines = h('ol.lines');
-  const draw = () => lines.replaceChildren(...build(t, values).map((s) => h('li', {}, s.line, h('small', {}, [s.mode === 'voice' ? 'Voiceover' : 'To camera', s.note].filter(Boolean).join(' · ')))));
+  const draw = () => lines.replaceChildren(...build(t, values).map((s) => h('li', {}, s.line, h('small', {}, [s.mode === 'voice' ? 'Voiceover' : 'On camera', s.note].filter(Boolean).join(' · ')))));
   draw();
   return screen_(t.name, back('Templates', 'templates'), h('p', {}, t.about),
     Object.entries(t.blanks).map(([k, [label]]) => [h('label', { htmlFor: 'b-' + k }, label), h('input', { type: 'text', id: 'b-' + k, value: values[k], oninput: (e) => { values[k] = e.target.value; draw(); } })]),
     h('p.label', {}, 'Your script'), lines,
-    h('button.primary.wide', { onclick: safe(() => newProject(t.name + (Object.values(values).find((v, i) => v && Object.values(t.blanks)[i][1] !== v) ? ': ' + Object.values(values).find((v, i) => v && Object.values(t.blanks)[i][1] !== v) : ''), build(t, values))) }, 'Use this template'));
+    h('button.primary.wide', { onclick: safe(() => newProject(t.name + (Object.values(values).find((v, i) => v && Object.values(t.blanks)[i][1] !== v) ? ': ' + Object.values(values).find((v, i) => v && Object.values(t.blanks)[i][1] !== v) : ''), build(t, values))) }, 'Film this video'));
 }
 
 /* ---------- projects ---------- */
@@ -126,13 +137,14 @@ async function newProject(title, scenes, script = '') {
   await store.put('projects', p);
   go('projects', () => project(p.id));
 }
+const opened = new Set(); // scenes with their Change panel open
 const ready = (s) => s.clip && (s.mode === 'talk' || s.voice);
 async function projects() {
   const list = (await store.all('projects')).sort((a, b) => b.created - a.created);
-  return screen_('Projects', h('button.primary.wide', { onclick: safe(() => newProject('New video', [{ mode: 'talk', line: '' }])) }, 'New blank project'),
+  return screen_('Projects', h('p', {}, 'Videos you are working on.'), list.length > 0 && h('button.wide', { onclick: safe(() => newProject('New video', [{ mode: 'talk', line: '' }])) }, 'Start an empty video'),
     list.length ? h('div.list', {}, list.map((p) => h('button.card', { onclick: () => go('projects', () => project(p.id)) },
-      h('strong', {}, p.title), h('span', {}, `${p.scenes.filter(ready).length} of ${p.scenes.length} scenes ready`), p.final && h('em', {}, 'Video made'))))
-      : empty('No projects yet', 'Start one from a script or a template.'));
+      h('strong', {}, p.title), h('span', {}, `${p.scenes.filter(ready).length} of ${p.scenes.length} scenes filmed`), h('div.done-bar', { 'aria-hidden': 'true' }, p.scenes.map((s) => h('i' + (ready(s) ? '.on' : '')))), p.final && h('em', {}, 'Video made'))))
+      : [empty('Nothing here yet', 'Pick a template and film your first video.'), h('button.primary.wide', { onclick: () => go('templates') }, 'See templates')]);
 }
 async function addClip(blob, name, kind = 'video', rotate = 0) {
   const info = await inspect(blob).catch(() => { throw new Error('This clip could not be opened.'); });
@@ -154,7 +166,7 @@ async function project(id) {
     for (const { s, what } of jobs) {
       const n = p.scenes.indexOf(s) + 1;
       const got = await take({ what, line: s.line || (what === 'voice' ? 'Say what you like.' : ''), hint: s.note, camera: what === 'clip' ? (s.mode === 'talk' ? 'user' : 'environment') : '',
-        label: `Scene ${n} of ${p.scenes.length} · ${what === 'voice' ? 'Voice' : s.mode === 'talk' ? 'To camera' : 'Footage'}` });
+        label: `Scene ${n} of ${p.scenes.length} · ${what === 'voice' ? 'Voice' : s.mode === 'talk' ? 'On camera' : 'Footage'}` });
       if (!got) break;
       const c = await addClip(got.blob, `${p.title} ${n}`, what === 'voice' ? 'voice' : 'video', got.rotate);
       s[what] = c.id; clips[c.id] = c; await save();
@@ -167,27 +179,28 @@ async function project(id) {
   const scene = (s, i) => {
     const c = clips[s.clip], v = clips[s.voice];
     const gapText = () => (blanks(s.line).length ? 'Fill in: ' + blanks(s.line).join(', ') : ''), gap = h('p.warn', {}, gapText());
-    return h('section.scene', {},
-      h('div.head', {}, h('h2', {}, `Scene ${i + 1}`), h('span' + (ready(s) ? '.ok' : ''), {}, ready(s) ? 'Ready' : 'To do')),
-      h('label', { htmlFor: 'l-' + s.id }, 'Line to say'),
-      h('textarea', { id: 'l-' + s.id, rows: 3, value: s.line, onchange: safe(async (e) => { s.line = e.target.value; gap.textContent = gapText(); await save(); }) }),
-      gap,
-      s.note && h('p.hint', {}, s.note),
-      h('label', { htmlFor: 't-' + s.id }, 'Big text on screen (optional)'),
-      h('input', { type: 'text', id: 't-' + s.id, value: s.big, onchange: safe(async (e) => { s.big = e.target.value; await save(); }) }),
-      h('div.chips', {}, [['talk', 'To camera'], ['voice', 'Voiceover']].map(([m, n]) => h('button', { 'aria-pressed': String(s.mode === m), onclick: safe(async () => { s.mode = m; await redo(); }) }, n))),
+    const words = h('p.say', {}, s.line || 'No line yet. Tap Change to add one.');
+    return h('section.scene' + (ready(s) ? '.done' : ''), {},
+      h('div.head', {}, h('b.num', { 'aria-hidden': 'true' }, ready(s) ? '✓' : i + 1), h('h2', {}, `Scene ${i + 1}`), h('span', {}, ready(s) ? 'Filmed' : s.mode === 'talk' ? 'On camera' : 'Voiceover')),
+      words, s.note && h('p.hint', {}, s.note), gap,
       c && h('video', { src: link(c.blob) + '#t=0.1', controls: true, playsInline: true, preload: 'metadata', style: c.rotate ? `transform:rotate(${c.rotate}deg) scale(${c.rotate % 180 ? 0.56 : 1})` : '' }),
-      c && s.mode === 'talk' && !c.sound && h('p.hint', {}, 'This clip has no sound.'),
+      c && s.mode === 'talk' && !c.sound && h('p.warn', {}, 'This clip has no sound.'),
       h('div.row', {},
-        h('button', { onclick: guard(() => record([{ s, what: 'clip' }])) }, c ? 'Retake' : s.mode === 'talk' ? 'Record' : 'Film it'),
-        pick(async (f) => { s.clip = (await addClip(f, f.name)).id; await redo(); }, 'Photos'),
-        Object.values(clips).some((x) => x.kind === 'video') && h('button', { onclick: () => go('projects', () => choose(p, s, clips)) }, 'Media')),
-      c && h('button.quiet', { onclick: safe(async () => { c.rotate = ((c.rotate || 0) + 90) % 360; await store.put('clips', c); await redo(); }) }, 'Rotate clip'),
-      s.mode === 'voice' && [v && h('audio', { src: link(v.blob), controls: true }), h('button.wide', { onclick: guard(() => record([{ s, what: 'voice' }])) }, v ? 'Record voice again' : 'Record voice')],
-      h('div.row.small', {},
-        i > 0 && h('button.quiet', { onclick: safe(async () => { p.scenes.splice(i - 1, 0, ...p.scenes.splice(i, 1)); await redo(); }) }, 'Move up'),
-        h('button.quiet', { onclick: safe(async () => { p.scenes.splice(i + 1, 0, { id: store.uid(), mode: s.mode, line: '', note: '', big: '' }); await redo(); }) }, 'Add scene below'),
-        p.scenes.length > 1 && sureButton('Delete', safe(async () => { p.scenes.splice(i, 1); await redo(); }))));
+        h('button.film', { onclick: guard(() => record([{ s, what: 'clip' }])) }, c ? 'Film again' : 'Film'),
+        pick(async (f) => { s.clip = (await addClip(f, f.name)).id; await redo(); }, 'From Photos')),
+      s.mode === 'voice' && [v && h('audio', { src: link(v.blob), controls: true }), h('button.wide.film', { onclick: guard(() => record([{ s, what: 'voice' }])) }, v ? 'Record voice again' : 'Record your voice')],
+      h('details', { open: opened.has(s.id), ontoggle: (e) => { opened[e.target.open ? 'add' : 'delete'](s.id); } }, h('summary', {}, 'Change'),
+        h('label', { htmlFor: 'l-' + s.id }, 'What you say'),
+        h('textarea', { id: 'l-' + s.id, rows: 3, value: s.line, onchange: safe(async (e) => { s.line = e.target.value; words.textContent = s.line; gap.textContent = gapText(); await save(); }) }),
+        h('label', { htmlFor: 't-' + s.id }, 'Big text on the video (optional)'),
+        h('input', { type: 'text', id: 't-' + s.id, value: s.big, onchange: safe(async (e) => { s.big = e.target.value; await save(); }) }),
+        h('div.chips', {}, [['talk', 'On camera'], ['voice', 'Voiceover']].map(([m, n]) => h('button', { 'aria-pressed': String(s.mode === m), onclick: safe(async () => { s.mode = m; await redo(); }) }, n))),
+        h('div.tools', {},
+          Object.values(clips).some((x) => x.kind === 'video') && h('button', { onclick: () => go('projects', () => choose(p, s, clips)) }, 'Use a clip from Media'),
+          c && h('button', { onclick: safe(async () => { c.rotate = ((c.rotate || 0) + 90) % 360; await store.put('clips', c); await redo(); }) }, 'Rotate clip'),
+          i > 0 && h('button', { onclick: safe(async () => { p.scenes.splice(i - 1, 0, ...p.scenes.splice(i, 1)); await redo(); }) }, 'Move up'),
+          h('button', { onclick: safe(async () => { p.scenes.splice(i + 1, 0, { id: store.uid(), mode: s.mode, line: '', note: '', big: '' }); await redo(); }) }, 'Add a scene below'),
+          p.scenes.length > 1 && sureButton('Delete scene', safe(async () => { p.scenes.splice(i, 1); await redo(); })))));
   };
   const toggle = (k, name, about) => h('label.toggle', {}, h('span', {}, name, h('small', {}, about)), h('input', { type: 'checkbox', checked: p[k], onchange: safe(async (e) => { p[k] = e.target.checked; await save(); }) }));
   const final = clips[p.final];
@@ -213,15 +226,17 @@ async function project(id) {
     await show(); $('final')?.scrollIntoView({ block: 'center' });
   });
   return screen_(p.title, back('Projects', 'projects'),
-    h('label', { htmlFor: 'p-title' }, 'Project name'), h('input', { type: 'text', id: 'p-title', value: p.title, onchange: safe(async (e) => { p.title = e.target.value.trim() || 'New video'; await save(); }) }),
-    todo.length ? h('button.primary.wide', { id: 'record-all', onclick: guard(() => record(todo)) }, todo.length === p.scenes.length || !p.scenes.some((s) => s.clip) ? 'Start recording' : 'Record what is left') : null,
+    h('p', {}, todo.length ? `${p.scenes.filter(ready).length} of ${p.scenes.length} scenes filmed` : final ? 'Your video is ready.' : 'All filmed. Now make the video.'),
+    h('div.done-bar', { 'aria-hidden': 'true' }, p.scenes.map((s) => h('i' + (ready(s) ? '.on' : '')))),
+    todo.length ? h('button.primary.wide', { id: 'record-all', onclick: guard(() => record(todo)) }, !p.scenes.some((s) => s.clip) ? 'Start filming' : 'Film the rest') : null,
     p.scenes.map(scene),
-    h('section', { id: 'finish' }, h('h2', {}, 'Finish the video'),
+    h('section', { id: 'finish' }, h('h2', {}, 'Make the video'),
       toggle('cut', 'Cut quiet gaps', 'Removes pauses before, after and between words'), toggle('zoom', 'Zoom on cuts', 'A small zoom that hides each cut'), toggle('captions', 'Captions', 'Added from your voice'),
-      todo.length > 0 && h('p.hint', {}, 'Scenes that are not ready get left out.'),
+      todo.length > 0 && h('p.hint', {}, 'Scenes you have not filmed get left out.'),
       h('button.wide' + (todo.length ? '' : '.primary'), { id: 'make', onclick: make }, final ? 'Make the video again' : 'Make the video'), status, bar,
       final && h('div', { id: 'final' }, h('video', { src: link(final.blob), controls: true, playsInline: true }), h('button.primary.wide', { onclick: () => share(final) }, 'Save to Photos'), h('p.hint', {}, 'In the next menu, tap Save Video.')),
       final && p.lines.length > 0 && h('details', {}, h('summary', {}, 'Fix captions'), p.lines.map((l) => h('input', { type: 'text', value: l.text, 'aria-label': `Caption at ${l.start.toFixed(1)} seconds`, onchange: safe(async (e) => { l.text = e.target.value; await save(); }) })), h('p.hint', {}, 'After fixing, tap Make the video again.'))),
+    h('label', { htmlFor: 'p-title' }, 'Video name'), h('input', { type: 'text', id: 'p-title', value: p.title, onchange: safe(async (e) => { p.title = e.target.value.trim() || 'New video'; await save(); }) }),
     sureButton('Delete project', safe(async () => { await store.del('projects', id); go('projects'); })));
 }
 function choose(p, s, clips) {
@@ -262,7 +277,7 @@ function settingsPage() {
 }
 
 const PAGES = { scripts, templates, projects, media, settings: settingsPage };
-$('tabs').append(...Object.entries(TABS).map(([k, n]) => h('button', { 'data-tab': k, onclick: () => go(k) }, h('i', { 'data-icon': k, 'aria-hidden': 'true' }), n)));
+$('tabs').append(...Object.entries(TABS).map(([k, n]) => h('button', { 'data-tab': k, onclick: () => go(k) }, h('em', { 'aria-hidden': 'true' }, h('i', { 'data-icon': k })), n)));
 navigator.storage?.persist?.().catch(() => {});
 const has = (n) => (n in window ? 'yes' : 'no');
 note(`Opened v2. Video tools ${has('VideoEncoder')}, sound tools ${has('AudioEncoder')}, recorder ${has('MediaRecorder')}, ${(navigator.userAgent.match(/Version\/[\d.]+/) || ['no version'])[0]}`);
