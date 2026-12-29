@@ -1,27 +1,63 @@
 import { chromium } from 'playwright-core';
-const exe = process.env.EXE || '/usr/bin/google-chrome';
-const b = await chromium.launch({ executablePath: exe, args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
+setTimeout(() => { console.log('TIMED OUT'); process.exit(1); }, 75000);
+const b = await chromium.launch({ executablePath: process.env.EXE || '/usr/bin/google-chrome', args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] });
 const c = await b.newContext({ viewport: { width: 440, height: 956 }, acceptDownloads: true, permissions: ['camera', 'microphone', 'clipboard-write', 'clipboard-read'] });
 const p = await c.newPage();
-p.on('console', (m) => ['error', 'warning'].includes(m.type()) && console.log('console:', m.text().slice(0, 300)));
-p.on('pageerror', (e) => console.log('pageerror:', e.message));
-const st = (id) => p.textContent('#' + id);
-await p.goto('http://localhost:4173/');
-await p.screenshot({ path: '/tmp/shot1.png', fullPage: true });
-await p.click('#open-cam'); await p.waitForTimeout(1500);
-await p.click('#rec'); await p.waitForTimeout(3000);
-await p.screenshot({ path: '/tmp/shot2.png' });
-await p.click('#rec'); await p.waitForTimeout(2000);
-console.log('record:', await st('clip-status'));
-for (const f of ['land', 'port']) {
-  await p.setInputFiles('#file', `/tmp/${f}.mp4`); await p.waitForTimeout(800);
-  await p.click('#export');
-  await p.waitForFunction(() => !document.querySelector('#export').disabled, null, { timeout: 40000 });
-  console.log(f, 'export:', await st('exp-status'));
-  if (await p.isVisible('#save')) { const [d] = await Promise.all([p.waitForEvent('download'), p.click('#save')]); await d.saveAs(`/tmp/out-${f}.mp4`); }
+p.setDefaultTimeout(8000);
+let bad = 0;
+const ok = (name, yes, extra = '') => { if (!yes) bad++; console.log(yes ? 'PASS' : 'FAIL', name, extra); };
+p.on('console', (m) => m.type() === 'error' && console.log('console:', m.text().slice(0, 300)));
+p.on('pageerror', (e) => { bad++; console.log('pageerror:', e.message); });
+const shot = (n) => p.screenshot({ path: `/tmp/s-${n}.png` });
+const tab = (n) => p.click(`#tabs button:has-text("${n}")`);
+await p.goto(process.env.URL || 'http://localhost:4173/');
+await p.waitForSelector('.empty'); await shot('scripts0');
+
+// Scripts copied from the private page (made-up samples)
+const text = (t) => `${t}\n\nSeries: Tips\n\nHOOK — "And so, my fellow Americans."\n\n\\[SHOW THE DESK\\] "Ask not what your country can do for you."\n\n\\[TEXT ON SCREEN: "A OR B?"\\] "It costs \\[PRICE\\]."\n\nEND — "Follow for more."`;
+const bundle = JSON.stringify({ clipscripts: [{ id: 'a', title: 'Desk tip', film: '2027-01-02', series: 'Tips', status: 'Scripted', text: text('Desk tip') }, { id: 'b', title: 'Old one', film: '2026-01-02', series: 'Tips', status: 'Posted', text: text('Old one') }] });
+await p.evaluate((t) => navigator.clipboard.writeText(t), bundle);
+await p.click('text=Paste a script'); await p.waitForSelector('.card');
+ok('scripts pasted, posted one hidden', (await p.locator('.card').count()) === 1); await shot('scripts1');
+await p.click('.card'); await p.waitForSelector('.lines');
+ok('script scenes', (await p.locator('.lines li').count()) === 4); ok('blank flagged', (await p.textContent('.warn')).includes('[PRICE]')); await shot('script');
+await p.click('text=Mix of both'); await p.waitForSelector('#record-all'); await shot('project');
+
+// Record: camera scene, footage, voice, footage, voice, camera scene
+await p.click('#record-all');
+
+for (let i = 0; i < 6; i++) {
+  if (i) await p.waitForTimeout(1200);
+  await p.waitForSelector('#cam[data-phase=ready]').catch(async () => { await shot('dbg'); console.log(i, await p.evaluate(() => [document.querySelector('#cam').hidden, document.querySelector('#cam').dataset.phase, document.querySelector('#cam-label').textContent, document.querySelector('#toast').textContent, localStorage.log])); process.exit(1); }); await p.waitForTimeout(400);
+  if (i === 0) await shot('cam'); if (i === 2) await shot('voice');
+  await p.click('#rec'); await p.waitForTimeout(1600); await p.click('#rec');
+  await p.waitForSelector('#cam[data-phase=review]'); await p.waitForTimeout(300); if (i === 1) await shot('review');
+  if (i === 0) { await p.click('#retake'); await p.waitForSelector('#cam[data-phase=ready]'); await p.click('#rec'); await p.waitForTimeout(1600); await p.click('#rec'); await p.waitForSelector('#cam[data-phase=review]'); }
+  await p.click('#keep'); await p.waitForTimeout(300);
 }
-await p.reload(); await p.waitForTimeout(1200);
-console.log('after reload:', await st('clip-status'));
-await p.screenshot({ path: '/tmp/shot3.png', fullPage: true });
-console.log(await st('report'));
-await b.close();
+await p.waitForSelector('#cam', { state: 'hidden' });
+ok('all scenes ready', (await p.locator('.scene .ok').count()) === 4);
+
+// Real speech in scene 1, then make the video
+const files = p.locator('.scene input[type=file]');
+await files.nth(0).setInputFiles('/tmp/gap.mp4'); await p.waitForTimeout(1200);
+const make = async (name) => {
+  const t = Date.now(); await p.click('#make');
+  await p.waitForFunction(() => document.querySelector('#final') && !document.querySelector('progress:not([hidden])') || !document.querySelector('#toast').hidden, null, { timeout: 240000 });
+  if (!(await p.isVisible('#final'))) return ok(name, false, await p.textContent('#toast'));
+  const [d] = await Promise.all([p.waitForEvent('download'), p.click('#final button')]); await d.saveAs(`/tmp/${name}.mp4`);
+  ok(name, true, `${((Date.now() - t) / 1000).toFixed(1)}s`);
+};
+await make('out-mix'); await shot('final');
+console.log('captions:', await p.$$eval('details input', (x) => x.map((i) => i.value)));
+
+await p.reload(); await p.waitForTimeout(800);
+await tab('Projects'); await p.waitForSelector('.card'); ok('project kept after reload', (await p.textContent('.card')).includes('Video made')); await shot('projects');
+await tab('Media'); await p.waitForSelector('.grid'); await p.waitForTimeout(600); await shot('media');
+await tab('Templates'); await p.waitForSelector('.tpl'); await shot('templates');
+for (const n of await p.$$eval('.tpl strong', (x) => x.map((i) => i.textContent))) { await p.click(`.tpl:has(strong:text-is("${n}"))`); await p.waitForSelector('.lines li'); await p.click('.back'); await p.waitForSelector('.tpl'); }
+await p.click('.tpl >> nth=1'); await p.fill('#b-app', 'NotchThing'); ok('blanks fill in', (await p.textContent('.lines')).includes('It is called NotchThing')); await shot('template');
+await p.click('text=Use this template'); await p.waitForSelector('#record-all'); ok('project from template', (await p.inputValue('#p-title')) === 'App you need: NotchThing');
+await tab('Settings'); await shot('settings'); console.log(await p.textContent('#report'));
+const wide = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth); ok('no sideways scroll', wide <= 0);
+await b.close(); console.log(bad ? `${bad} FAILED` : 'ALL PASSED'); process.exit(bad ? 1 : 0);

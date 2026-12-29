@@ -25,24 +25,34 @@ export function toLines(words, maxWords = 3) {
   return lines;
 }
 
-export function drawCaption(ctx, w, h, lines, t) {
+export const LOOKS = { white: '#ffffff', yellow: '#ffe14a', green: '#7dff9b' };
+
+export function drawCaption(ctx, w, h, lines, t, look = 'white') {
   const line = lines.find((l) => t >= l.start && t < l.end);
   if (!line || !line.text.trim()) return;
-  let size = Math.round(w * 0.085);
+  outlined(ctx, line.text, w, h * 0.68, w * 0.085, LOOKS[look] || LOOKS.white);
+}
+
+// Big text near the top, below TikTok's own buttons.
+export function drawBig(ctx, w, h, text, age) {
+  if (!text?.trim()) return;
+  const pop = Math.min(1, 0.8 + age * 1.6);
+  outlined(ctx, text, w, h * 0.2, w * 0.12 * pop, '#ffffff');
+}
+
+function outlined(ctx, text, w, y, start, color) {
+  let size = Math.round(start);
   const font = () => `900 ${size}px -apple-system, "SF Pro Display", system-ui, sans-serif`;
   ctx.save();
   ctx.font = font();
-  while (ctx.measureText(line.text).width > w * 0.86 && size > 20) {
-    size -= 2;
-    ctx.font = font();
-  }
+  while (ctx.measureText(text).width > w * 0.86 && size > 28) { size -= 2; ctx.font = font(); }
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
   ctx.lineWidth = size * 0.16;
   ctx.strokeStyle = 'rgba(0,0,0,.85)';
-  ctx.fillStyle = '#fff';
-  ctx.strokeText(line.text, w / 2, h * 0.66);
-  ctx.fillText(line.text, w / 2, h * 0.66);
+  ctx.fillStyle = color;
+  ctx.strokeText(text, w / 2, y);
+  ctx.fillText(text, w / 2, y);
   ctx.restore();
 }
