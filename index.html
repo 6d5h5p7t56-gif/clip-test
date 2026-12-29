@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Clip Test">
+<meta name="theme-color" content="#101214">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<title>Clip Test</title>
+<link rel="stylesheet" href="/src/style.css">
+</head>
+<body>
+<main>
+  <header><h1>Clip Test</h1><p id="mode"></p></header>
+
+  <section id="s-clip">
+    <h2>1. Get a clip</h2>
+    <p>Record about 10 seconds, reading the script on screen.</p>
+    <label for="script">Your script</label>
+    <textarea id="script" rows="4">This is the best cheap upgrade for your setup. It takes two minutes to install, and it makes your whole desk look better. Here is how it works.</textarea>
+    <div class="row">
+      <button id="open-cam" class="primary">Open camera</button>
+      <label class="btn" for="file">Choose from Photos</label>
+      <input id="file" type="file" accept="video/*">
+    </div>
+    <p id="clip-status" class="status" role="status"></p>
+    <div id="clip-box" hidden>
+      <video id="clip" playsinline controls></video>
+      <button id="rotate">Rotate if it looks sideways</button>
+    </div>
+  </section>
+
+  <section id="s-cap">
+    <h2>2. Add captions</h2>
+    <p>The first time downloads the speech tool, so use Wi-Fi.</p>
+    <label for="model">Caption quality</label>
+    <select id="model">
+      <option value="onnx-community/whisper-tiny.en_timestamped">Fast</option>
+      <option value="onnx-community/whisper-base.en_timestamped">Better, but slower</option>
+    </select>
+    <button id="caption" class="primary" disabled>Make captions</button>
+    <p id="cap-status" class="status" role="status"></p>
+    <div id="lines"></div>
+  </section>
+
+  <section id="s-save">
+    <h2>3. Save the video</h2>
+    <p>Keep this screen open while it works.</p>
+    <button id="export" class="primary" disabled>Make the video</button>
+    <progress id="prog" max="1" value="0" hidden></progress>
+    <p id="exp-status" class="status" role="status"></p>
+    <div id="out-box" hidden>
+      <video id="out" playsinline controls></video>
+      <button id="save" class="primary">Save to Photos</button>
+      <p>In the next menu, tap Save Video.</p>
+    </div>
+  </section>
+
+  <section id="s-report">
+    <h2>4. Send the results</h2>
+    <ol>
+      <li>Close the app fully, open it again and record a second clip.</li>
+      <li>Tap Copy results and paste them into the chat.</li>
+    </ol>
+    <button id="copy">Copy results</button>
+    <pre id="report"></pre>
+  </section>
+</main>
+
+<div id="cam" hidden>
+  <video id="live" playsinline muted autoplay></video>
+  <div id="prompter"></div>
+  <div id="cam-bar">
+    <button id="close-cam">Close</button>
+    <button id="rec" aria-label="Start recording"></button>
+    <button id="flip">Flip</button>
+  </div>
+</div>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
