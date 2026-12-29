@@ -21,7 +21,9 @@
 <div id="cam" data-phase="wait" hidden>
   <video id="live" playsinline muted autoplay></video>
   <video id="take" playsinline controls loop></video>
-  <div id="prompter"><small id="cam-label"></small><p id="cam-line"></p><small id="cam-hint"></small></div>
+  <div id="prompter"><small id="cam-label"></small><p id="cam-line"></p><small id="cam-hint"></small><small id="cam-tip">Drag this anywhere, even over your face</small></div>
+  <div id="cam-size"><button id="smaller" aria-label="Smaller script">A</button><button id="bigger" aria-label="Bigger script">A</button></div>
+  <p id="cam-work" role="status">Making your voice louder...</p>
   <p id="cam-side" hidden>This take looks sideways. Tap Rotate until it is upright.</p>
   <div id="cam-bar">
     <button id="cam-close">Close</button>

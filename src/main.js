@@ -2,7 +2,7 @@ import { $, h, toast, sureButton, time, note, results, installed, settings, save
 import * as store from './store.js';
 import { toScenes, seconds, readBundle, blanks } from './script.js';
 import { TEMPLATES, GROUPS, build } from './templates.js';
-import { inspect, plan, speech, render } from './video.js';
+import { inspect, plan, speech, render, steady } from './video.js';
 import { listen, captionLines } from './speech.js';
 import { take, close } from './recorder.js';
 
@@ -133,7 +133,7 @@ function template(t) {
 
 /* ---------- projects ---------- */
 async function newProject(title, scenes, script = '') {
-  const p = { id: store.uid(), title, script, created: Date.now(), cut: true, zoom: true, captions: true, lines: [], scenes: scenes.map((s) => ({ id: store.uid(), big: '', note: '', ...s })) };
+  const p = { id: store.uid(), title, script, created: Date.now(), steady: true, cut: true, zoom: true, captions: true, lines: [], scenes: scenes.map((s) => ({ id: store.uid(), big: '', note: '', ...s })) };
   await store.put('projects', p);
   go('projects', () => project(p.id));
 }
@@ -161,6 +161,7 @@ async function project(id) {
   if (!p) { tab = 'projects'; page = null; return projects(); }
   const clips = Object.fromEntries((await store.all('clips')).map((c) => [c.id, c]));
   for (const s of p.scenes) { if (!clips[s.clip]) s.clip = ''; if (!clips[s.voice]) s.voice = ''; }
+  p.steady ??= true;
   const save = () => store.put('projects', p), redo = async () => { await save(); if (tab === 'projects') await show(); };
   const record = async (jobs) => {
     for (const { s, what } of jobs) {
@@ -217,8 +218,14 @@ async function project(id) {
         const words = await listen(await speech(cuts.pcm), settings.model, (t) => { status.textContent = t; });
         p.lines = captionLines(words, parts.map((x) => x.line).join(' ')); p.key = key; await save();
       }
+      let still = [];
+      if (p.steady) {
+        status.textContent = 'Steadying the picture...'; bar.hidden = false;
+        still = await steady(parts, cuts.segs, (x) => { bar.value = x; }).catch((e) => { note(`Steady failed: ${e.message}`); toast('The shake could not be removed this time.'); return []; });
+        note('Shake: ' + still.map((x) => (x ? `${x.shake.toFixed(1)} (zoom ${x.zoom.toFixed(2)})` : '-')).join(', '));
+      }
       status.textContent = 'Making your video. Keep this screen open.'; bar.hidden = false;
-      const blob = await render(parts, cuts, { lines: p.captions ? p.lines : [], look: settings.look, zoom: p.zoom, onProgress: (x) => { bar.value = x; } });
+      const blob = await render(parts, cuts, { lines: p.captions ? p.lines : [], look: settings.look, zoom: p.zoom, still, onProgress: (x) => { bar.value = x; } });
       const c = await addClip(blob, p.title, 'final'), before = p.final;
       p.final = c.id; await save(); if (before) await store.del('clips', before);
       note(`Video made: ${parts.length} scenes, ${cuts.segs.length} cuts, ${(cuts.frames / 30).toFixed(0)}s long, took ${((performance.now() - began) / 1000).toFixed(0)}s`);
@@ -231,7 +238,7 @@ async function project(id) {
     todo.length ? h('button.primary.wide', { id: 'record-all', onclick: guard(() => record(todo)) }, !p.scenes.some((s) => s.clip) ? 'Start filming' : 'Film the rest') : null,
     p.scenes.map(scene),
     h('section', { id: 'finish' }, h('h2', {}, 'Make the video'),
-      toggle('cut', 'Cut quiet gaps', 'Removes pauses before, after and between words'), toggle('zoom', 'Zoom on cuts', 'A small zoom that hides each cut'), toggle('captions', 'Captions', 'Added from your voice'),
+      toggle('steady', 'Steady shaky video', 'Zooms in a little to make room'), toggle('cut', 'Cut quiet gaps', 'Removes pauses before, after and between words'), toggle('zoom', 'Zoom on cuts', 'A small zoom that hides each cut'), toggle('captions', 'Captions', 'Added from your voice'),
       todo.length > 0 && h('p.hint', {}, 'Scenes you have not filmed get left out.'),
       h('button.wide' + (todo.length ? '' : '.primary'), { id: 'make', onclick: make }, final ? 'Make the video again' : 'Make the video'), status, bar,
       final && h('div', { id: 'final' }, h('video', { src: link(final.blob), controls: true, playsInline: true }), h('button.primary.wide', { onclick: () => share(final) }, 'Save to Photos'), h('p.hint', {}, 'In the next menu, tap Save Video.')),
@@ -265,12 +272,11 @@ async function media() {
 
 /* ---------- settings ---------- */
 function settingsPage() {
-  const select = (key, label, options) => [h('label', { htmlFor: 's-' + key }, label), h('select', { id: 's-' + key, onchange: (e) => { settings[key] = key === 'size' ? Number(e.target.value) : e.target.value; saveSettings(); } },
+  const select = (key, label, options) => [h('label', { htmlFor: 's-' + key }, label), h('select', { id: 's-' + key, onchange: (e) => { settings[key] = e.target.value; saveSettings(); } },
     options.map(([v, n]) => h('option', { value: v, selected: String(settings[key]) === String(v) }, n)))];
   return screen_('Settings', !installed && h('p', {}, 'To keep this on your phone, tap Share, then Add to Home Screen.'),
     h('section', {}, select('look', 'Caption color', [['white', 'White'], ['yellow', 'Yellow'], ['green', 'Green']]),
-      select('model', 'Caption quality', [['onnx-community/whisper-base.en_timestamped', 'Better'], ['onnx-community/whisper-tiny.en_timestamped', 'Faster']]),
-      select('size', 'Script size while recording', [[22, 'Small'], [27, 'Medium'], [34, 'Large']])),
+      select('model', 'Caption quality', [['onnx-community/whisper-base.en_timestamped', 'Better'], ['onnx-community/whisper-tiny.en_timestamped', 'Faster']])),
     h('section', {}, h('h2', {}, 'Your videos stay on this phone'), h('p', {}, 'Scripts, clips and projects are only stored here. Deleting the app deletes them, so save finished videos to Photos.')),
     h('section', {}, h('h2', {}, 'If something goes wrong'), h('p', {}, 'Copy the results and paste them into the chat.'),
       h('button', { onclick: async (e) => { const b = e.target; try { await navigator.clipboard.writeText(results()); b.textContent = 'Copied'; } catch { b.textContent = 'Select the text below'; } } }, 'Copy results'), h('pre', { id: 'report' }, results())));

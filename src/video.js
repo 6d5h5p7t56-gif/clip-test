@@ -1,12 +1,42 @@
 import {
   Input, Output, BlobSource, BufferTarget, Mp4OutputFormat, ALL_FORMATS, AudioBufferSink, CanvasSink,
-  CanvasSource, AudioBufferSource, canEncodeAudio,
+  CanvasSource, AudioBufferSource, AudioSample, Conversion, canEncodeAudio,
 } from 'mediabunny';
+import { boost, lift, describe } from './loud.js';
+import { grayer, motion, plot } from './steady.js';
 import { drawCaption, drawBig } from './captions.js';
 
 export const FPS = 30;
 const RATE = 48000, PER = RATE / FPS; // sound samples in one frame
 const open = (blob) => new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+
+const AAC = { numberOfChannels: 1, sampleRate: RATE, bitrate: 160_000 };
+async function readyAac() {
+  if (!(await canEncodeAudio('aac', AAC))) (await import('@mediabunny/aac-encoder')).registerAacEncoder();
+}
+
+// Gives a copy of a recording with the voice at a normal level. The picture is copied as it is.
+export async function louder(blob) {
+  const pcm = await sound(blob), gain = boost(pcm, RATE);
+  const info = `recorded at ${describe(pcm, RATE)}, raised ${(20 * Math.log10(gain)).toFixed(0)} dB`;
+  if (Math.abs(gain - 1) < 0.12) return { blob, info };
+  await readyAac();
+  const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
+  const conversion = await Conversion.init({
+    input: open(blob), output,
+    audio: {
+      codec: 'aac', bitrate: 160_000, numberOfChannels: 1, sampleRate: RATE, forceTranscode: true,
+      process: (sample) => {
+        const data = new Float32Array(sample.numberOfFrames);
+        sample.copyTo(data, { planeIndex: 0, format: 'f32-planar' });
+        return new AudioSample({ data: lift(data, gain), format: 'f32-planar', numberOfChannels: 1, sampleRate: sample.sampleRate, timestamp: sample.timestamp });
+      },
+    },
+  });
+  if (!conversion.isValid || conversion.discardedTracks.length) throw new Error('Sound could not be raised');
+  await conversion.execute();
+  return { blob: new Blob([output.target.buffer], { type: blob.type.startsWith('audio') ? 'audio/mp4' : 'video/mp4' }), info };
+}
 
 export async function inspect(blob) {
   const input = open(blob);
@@ -77,6 +107,7 @@ export async function plan(parts, { cut = true } = {}) {
     const clipFrames = Math.max(1, Math.floor((await open(part.clip.blob).computeDuration()) * FPS));
     const soundFrames = Math.floor(src.length / PER);
     const ranges = cut && soundFrames ? talking(src) : [[0, part.voice ? soundFrames : clipFrames]];
+    lift(src, boost(src, RATE)); // every scene ends up equally loud
     let shown = 0;
     for (let [a, b] of ranges) {
       if (!part.voice) b = Math.min(b, clipFrames);
@@ -94,19 +125,45 @@ export async function plan(parts, { cut = true } = {}) {
   const whole = new Float32Array(frame * PER);
   let i = 0;
   for (const p of pcm) { whole.set(p, i); i += p.length; }
-  let peak = 0;
-  for (const x of whole) peak = Math.max(peak, Math.abs(x));
-  if (peak > 0.01) { const gain = Math.min(6, 0.89 / peak); for (let k = 0; k < whole.length; k++) whole[k] *= gain; }
   return { segs, pcm: whole, frames: frame };
+}
+// Measures the shake in the part of each clip that is used.
+const measured = new Map();
+export async function steady(parts, segs, onProgress = () => {}) {
+  const total = segs.reduce((n, s) => n + s.frames, 0), out = [];
+  let done = 0;
+  for (const [index, part] of parts.entries()) {
+    const mine = segs.filter((s) => s.part === index);
+    if (!mine.length) { out.push(null); continue; }
+    const from = mine[0].from, to = Math.min(mine.at(-1).from + mine.at(-1).frames, mine[0].clipFrames), key = [part.clip.id, part.clip.rotate || 0, from, to].join();
+    if (!measured.has(key)) {
+      const track = await open(part.clip.blob).getPrimaryVideoTrack(), first = await track.getFirstTimestamp();
+      const sink = new CanvasSink(track, { width: 180, height: 320, fit: 'cover', rotation: ((await track.getRotation()) + (part.clip.rotate || 0)) % 360, poolSize: 2 });
+      const times = [], moves = [], gray = grayer();
+      for (let f = from; f < to; f++) times.push(Math.max(first, f / FPS + 0.001));
+      let last = null, was = -1, move = { x: 0, y: 0, r: 0 };
+      for await (const got of sink.canvasesAtTimestamps(times)) {
+        if (got && got.timestamp !== was) {
+          const now = gray(got.canvas);
+          move = last ? motion(last, now, move) : { x: 0, y: 0, r: 0 };
+          moves.push(move); last = now; was = got.timestamp;
+        } else moves.push({ x: 0, y: 0, r: 0 }); // the same picture again
+        if (moves.length % 10 === 0) onProgress(Math.min(1, (done + moves.length) / total));
+      }
+      measured.set(key, { from, ...plot(moves) });
+    }
+    done += mine.reduce((n, s) => n + s.frames, 0);
+    out.push(measured.get(key));
+  }
+  return out;
 }
 export const speech = (pcm) => resample(pcm, RATE, 16000);
 
-export async function render(parts, { segs, pcm, frames }, { lines = [], look, zoom, onProgress = () => {} }) {
+export async function render(parts, { segs, pcm, frames }, { lines = [], look, zoom, still = [], onProgress = () => {} }) {
   if (!frames) throw new Error('There is nothing to put in the video yet.');
   const W = 1080, H = 1920;
   const canvas = new OffscreenCanvas(W, H), ctx = canvas.getContext('2d', { alpha: false });
-  const sample = { numberOfChannels: 1, sampleRate: RATE, bitrate: 160_000 };
-  if (!(await canEncodeAudio('aac', sample))) (await import('@mediabunny/aac-encoder')).registerAacEncoder();
+  await readyAac();
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target: new BufferTarget() });
   const video = new CanvasSource(canvas, { codec: 'avc', bitrate: 10_000_000, keyFrameInterval: 2 });
   const audio = new AudioBufferSource({ codec: 'aac', bitrate: 160_000 });
@@ -135,7 +192,13 @@ export async function render(parts, { segs, pcm, frames }, { lines = [], look, z
       let f = 0;
       for await (const got of sink.canvasesAtTimestamps(times)) {
         if (stop) return;
-        if (got) ctx.drawImage(got.canvas, (W - W * close) / 2, (H - H * close) * 0.4, W * close, H * close);
+        if (got) {
+          const calm = still[seg.part], frame = Math.min(seg.from + f, seg.clipFrames - 1), fix = calm?.fixes[frame - calm.from];
+          ctx.setTransform(close, 0, 0, close, W / 2, H / 2 + H * (close - 1) * 0.1);
+          if (fix) { ctx.scale(calm.zoom, calm.zoom); ctx.translate(fix.x * W, fix.y * H); ctx.rotate(fix.r); }
+          ctx.drawImage(got.canvas, -W / 2, -H / 2, W, H);
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+        }
         const t = (seg.at + f) / FPS;
         if (part.big) drawBig(ctx, W, H, part.big, (seg.at + f - start) / FPS);
         drawCaption(ctx, W, H, lines, t, look);
